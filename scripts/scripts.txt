@@ -1,0 +1,179 @@
+
+-- ============================
+-- Tabela principal: products
+-- ============================
+CREATE TABLE products (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(255) NOT NULL,
+  product_type VARCHAR(50) NOT NULL,
+  vendor VARCHAR(255),
+  status VARCHAR(50),
+  sku VARCHAR(100),
+  barcode VARCHAR(100),
+  price DECIMAL(10,2),
+  discount DECIMAL(10,2),
+  compare_at_price DECIMAL(10,2),
+  weight DECIMAL(10,2),
+  width DECIMAL(10,2),
+  height DECIMAL(10,2),
+  depth DECIMAL(10,2),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  published_at DATETIME NULL,
+  show_in_store BOOLEAN DEFAULT FALSE,
+  free_shipping BOOLEAN DEFAULT FALSE
+);
+
+-- =================================================
+-- Tabela de SEO (1:1 com Product): product_seos
+-- =================================================
+CREATE TABLE product_seos (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  meta_title VARCHAR(255),
+  meta_description TEXT,
+  slug VARCHAR(255),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  -- Garante relação 1:1 (product_id único):
+  CONSTRAINT ux_product_seos_product_id UNIQUE (product_id),
+
+  -- Chave estrangeira:
+  CONSTRAINT fk_product_seos_product_id
+    FOREIGN KEY (product_id)
+    REFERENCES products(id)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE
+);
+
+-- ====================================================
+-- Tabela de Imagens (1:N com Product): product_images
+-- ====================================================
+CREATE TABLE product_images (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  url VARCHAR(500),
+  alt_text VARCHAR(255),
+  sort_order INT,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  -- Chave estrangeira:
+  CONSTRAINT fk_product_images_product_id
+    FOREIGN KEY (product_id)
+    REFERENCES products(id)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE
+);
+
+-- =========================================================
+-- Tabela de Variações (1:N com Product): variants
+-- =========================================================
+CREATE TABLE variants (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  title VARCHAR(255),
+  price DECIMAL(10,2),
+  sku VARCHAR(100),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  -- Chave estrangeira:
+  CONSTRAINT fk_variants_product_id
+    FOREIGN KEY (product_id)
+    REFERENCES products(id)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE
+);
+
+-- =========================================================
+-- Tabela de Categorias: categories
+-- =========================================================
+CREATE TABLE categories (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  slug VARCHAR(255),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+-- =========================================================================
+-- Tabela de junção N:N entre products e categories: product_categories
+-- =========================================================================
+CREATE TABLE product_categories (
+  product_id INT NOT NULL,
+  category_id INT NOT NULL,
+
+  -- Definimos como PK composta:
+  PRIMARY KEY (product_id, category_id),
+
+  CONSTRAINT fk_product_categories_product_id
+    FOREIGN KEY (product_id)
+    REFERENCES products(id)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE,
+
+  CONSTRAINT fk_product_categories_category_id
+    FOREIGN KEY (category_id)
+    REFERENCES categories(id)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE
+);
+
+-- =========================================
+-- Tabela de Tags: tags
+-- =========================================
+CREATE TABLE tags (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  slug VARCHAR(255),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+-- ======================================================
+-- Tabela de junção N:N entre products e tags: product_tags
+-- ======================================================
+CREATE TABLE product_tags (
+  product_id INT NOT NULL,
+  tag_id INT NOT NULL,
+
+  PRIMARY KEY (product_id, tag_id),
+
+  CONSTRAINT fk_product_tags_product_id
+    FOREIGN KEY (product_id)
+    REFERENCES products(id)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE,
+
+  CONSTRAINT fk_product_tags_tag_id
+    FOREIGN KEY (tag_id)
+    REFERENCES tags(id)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE
+);
+
+-- ================================================
+-- Tabela de Inventário: inventories (opcional)
+-- ================================================
+-- Se quiser controlar estoque a nível de variação,
+-- troque product_id por variant_id.
+CREATE TABLE inventories (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  quantity INT DEFAULT 0,
+  inventory_policy VARCHAR(50),   -- Ex: "continue" ou "deny"
+  management VARCHAR(50),        -- Ex: "manual", "shopify"
+  allow_out_of_stock BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  -- Chave estrangeira (ou variant_id se preferir):
+  CONSTRAINT fk_inventories_product_id
+    FOREIGN KEY (product_id)
+    REFERENCES products(id)
+    ON DELETE CASCADE
+    ON UPDATE CASCADE
+);
+
