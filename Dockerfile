@@ -6,13 +6,13 @@ WORKDIR /app
 
 # Copia os diretórios completos preservando a estrutura do repositório
 # Supondo que o contexto de build seja a raiz do repositório
-COPY code-crafterrs-api-products ./code-crafterrs-api-products
-COPY code-crafterrs-api-common   ./code-crafterrs-api-common
+COPY whodo-api-products ./whodo-api-products
+COPY whodo-api-common   ./whodo-api-common
 
 # Define o diretório de trabalho para o módulo order
-WORKDIR /app/code-crafterrs-api-products
+WORKDIR /app/whodo-api-products
 
-# Agora, o replace "replace GoModuleCommon => ../code-crafterrs-api-common" será resolvido corretamente
+# Agora, o replace "replace GoModuleCommon => ../whodo-api-common" será resolvido corretamente
 RUN go mod download
 
 # Compila a aplicação
@@ -25,7 +25,7 @@ RUN apk --no-cache add ca-certificates
 
 WORKDIR /root/
 
-COPY --from=builder /app/code-crafterrs-api-products/myapp .
+COPY --from=builder /app/whodo-api-products/myapp .
 
 EXPOSE 8035
 
