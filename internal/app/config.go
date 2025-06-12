@@ -16,7 +16,7 @@ func LoadEnv() {
 	}
 	log.Println("Diretório de trabalho:", wd)
 
-	if err := godotenv.Load("../../.env"); err != nil {
+	if err := godotenv.Load(".env"); err != nil {
 		log.Println("No .env file found, using system environment variables.")
 	} else {
 		log.Println(".env file loaded successfully.")

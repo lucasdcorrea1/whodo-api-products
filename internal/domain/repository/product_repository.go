@@ -1,6 +1,6 @@
 package repository
 
-import "GoModuleProducts/internal/domain/models"
+import "gitlab.com/whodo-projects/saas/whodo-api/products/internal/domain/models"
 
 type ProductRepository interface {
 	FindBySKU(sku string) (*models.Product, error)
@@ -23,8 +23,10 @@ type ProductRepository interface {
 	GetProductSEO(productId uint) (*models.ProductSEO, error)
 	CreateProductSEO(seo *models.ProductSEO) error
 	UpdateProductSEO(seo *models.ProductSEO) error
-
+	GetProductImage(imageID uint) (*models.ProductImage, error)
 	// NOVO: Atualizar categorias de um produto (relação N:N)
 	UpdateProductCategories(productID uint, categoryIDs []uint) error
 	// Outros métodos para variantes, categorias, tags, inventário etc. podem ser adicionados conforme necessário.
+	CheckCompanyOwnership(productID uint, companyID uint) (bool, error)
+	FindByCompanyID(companyID uint) ([]models.Product, error)
 }

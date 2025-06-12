@@ -1,11 +1,12 @@
 package middleware
 
 import (
-	"GoModuleProducts/internal/domain/models"
 	"fmt"
 	"log"
 	"net/http"
 	"strings"
+
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/domain/models"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v4"

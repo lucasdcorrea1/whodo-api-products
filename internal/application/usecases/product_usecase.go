@@ -1,8 +1,8 @@
 package usecases
 
 import (
-	"GoModuleProducts/internal/domain/models"
-	"GoModuleProducts/internal/domain/repository"
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/domain/models"
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/domain/repository"
 )
 
 type ProductsUseCase struct {
@@ -63,4 +63,16 @@ func (uc *ProductsUseCase) CreateOrUpdateProductSEO(seo *models.ProductSEO) erro
 
 func (uc *ProductsUseCase) UpdateProductCategories(productID uint, categoryIDs []uint) error {
 	return uc.ProductRepo.UpdateProductCategories(productID, categoryIDs)
+}
+
+func (uc *ProductsUseCase) ProductBelongsToCompany(productID uint, companyID uint) (bool, error) {
+	return uc.ProductRepo.CheckCompanyOwnership(productID, companyID)
+}
+
+func (uc *ProductsUseCase) GetProductImage(imageID uint) (*models.ProductImage, error) {
+	return uc.ProductRepo.GetProductImage(imageID)
+}
+
+func (uc *ProductsUseCase) GetProductsByCompany(companyID uint) ([]models.Product, error) {
+	return uc.ProductRepo.FindByCompanyID(companyID)
 }

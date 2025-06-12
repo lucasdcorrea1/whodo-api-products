@@ -3,6 +3,9 @@ package models
 import (
 	"strings"
 	"time"
+
+	category "gitlab.com/whodo-projects/saas/whodo-api-categories/shared/models"
+	stockgroup "gitlab.com/whodo-projects/saas/whodo-api-stock_group/shared/models"
 )
 
 // ----------------------------------------------------
@@ -38,7 +41,7 @@ type Product struct {
 	Variants *[]Variant      `json:"variants" gorm:"constraint:OnUpdate:CASCADE,OnDelete:CASCADE;foreignKey:ProductID"`
 
 	// Relação N:N com Categories (via tabela de junção ProductCategory)
-	Categories *[]Category `json:"categories" gorm:"many2many:product_categories;"`
+	Categories *[]category.Category `json:"categories" gorm:"many2many:product_categories;"`
 
 	ShowInStore  bool `json:"show_in_store"`
 	FreeShipping bool `json:"free_shipping"`
@@ -46,8 +49,9 @@ type Product struct {
 	// Relação N:N com Tags (via tabela de junção ProductTag)
 	Tags []Tag `json:"tags" gorm:"many2many:product_tags;"`
 
-	// Caso use GORM, você pode controlar soft-delete, se desejar:
-	// DeletedAt        gorm.DeletedAt `gorm:"index" json:"-"`
+	// Grupo de estoque (relacionamento opcional)
+	StockGroupID *uint                  `json:"stock_group_id"`
+	StockGroup   *stockgroup.StockGroup `json:"stock_group" gorm:"foreignKey:StockGroupID"`
 }
 
 // ----------------------------------------------------
@@ -88,15 +92,11 @@ type Variant struct {
 	Price     float64 `json:"price"`
 	SKU       string  `json:"sku"`
 
-	// Caso queira relacionar cada variação a um grupo de estoque:
-	// StockGroupID *uint         `json:"stock_group_id"`
-
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Tabela de junção gerada automaticamente por "many2many:product_categories;"
-// Se quiser mais controle, crie algo como:
 type ProductCategory struct {
 	ProductID  uint `gorm:"primaryKey"`
 	CategoryID uint `gorm:"primaryKey"`
@@ -112,8 +112,6 @@ type Tag struct {
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-
-	// Products []Product `gorm:"many2many:product_tags;"`
 }
 
 type ProductTag struct {
@@ -122,14 +120,11 @@ type ProductTag struct {
 }
 
 // ----------------------------------------------------
-// Exemplo de tabela Inventory (opcional / outro microserviço)
+// Inventory (opcional)
 // ----------------------------------------------------
 type Inventory struct {
 	ID        uint `json:"id" gorm:"primaryKey;autoIncrement"`
 	ProductID uint `json:"product_id" gorm:"index"`
-
-	// Caso use variant-level inventory, troque ProductID por VariantID
-	// VariantID        uint           `json:"variant_id" gorm:"index"`
 
 	Quantity        int    `json:"quantity"`
 	InventoryPolicy string `json:"inventory_policy"`   // "continue", "deny" etc.
@@ -141,30 +136,15 @@ type Inventory struct {
 }
 
 // ----------------------------------------------------
-// Exemplo de ExtractNextPageURL (se usar paginação por Link Header)
+// ProductsResponse é um wrapper para retorno em lote
 // ----------------------------------------------------
-
-// Variant permanece como antes, mas você pode incluir novos campos caso precise.
-
-// StockGroup também permanece, mas pode ser expandido conforme necessidade.
-type StockGroup struct {
-	ID         uint      `json:"id" gorm:"primaryKey;autoIncrement"`
-	Name       string    `json:"name"`
-	Identifier string    `json:"identifier"`
-	Category   string    `json:"category"`
-	Color      string    `json:"color"`
-	Size       string    `json:"size"`
-	StockValue float64   `json:"stock_value"`
-	CreatedAt  time.Time `json:"created_at" gorm:"default:CURRENT_TIMESTAMP"`
-	UpdatedAt  time.Time `json:"updated_at" gorm:"default:CURRENT_TIMESTAMP"`
-}
-
-// ProductsResponse é um wrapper para retorno em lote, caso seja usado.
 type ProductsResponse struct {
 	Products []Product `json:"products"`
 }
 
-// Função utilitária para extrair a URL da próxima página, se você usa paginação por Link Header.
+// ----------------------------------------------------
+// Função utilitária para paginação (Link Header)
+// ----------------------------------------------------
 func ExtractNextPageURL(linkHeader string) string {
 	if linkHeader == "" {
 		return ""
@@ -181,3 +161,20 @@ func ExtractNextPageURL(linkHeader string) string {
 	}
 	return ""
 }
+
+// ----------------------------------------------------
+// Comentado StockGroup pois agora vem de outro módulo
+// ----------------------------------------------------
+/*
+type StockGroup struct {
+	ID         uint      `json:"id" gorm:"primaryKey;autoIncrement"`
+	Name       string    `json:"name"`
+	Identifier string    `json:"identifier"`
+	Category   string    `json:"category"`
+	Color      string    `json:"color"`
+	Size       string    `json:"size"`
+	StockValue float64   `json:"stock_value"`
+	CreatedAt  time.Time `json:"created_at" gorm:"default:CURRENT_TIMESTAMP"`
+	UpdatedAt  time.Time `json:"updated_at" gorm:"default:CURRENT_TIMESTAMP"`
+}
+*/
