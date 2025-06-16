@@ -1,7 +1,7 @@
 // internal/infra/services/websocketservice/websocketservice.go
 package websocketservice
 
-import "GoModuleProducts/internal/interfaces/http/handlers/websocket/hub"
+import "gitlab.com/whodo-projects/saas/whodo-api/products/internal/interfaces/http/handlers/websocket/hub"
 
 type WebSocketService struct {
 	Hub *hub.Hub

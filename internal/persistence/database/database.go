@@ -1,8 +1,9 @@
 package database
 
 import (
-	"GoModuleProducts/internal/app"
 	"log"
+
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/app"
 
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"

@@ -1,33 +1,36 @@
 package v1
 
 import (
-	"GoModuleProducts/internal/application/usecases"
-	"GoModuleProducts/internal/interfaces/http/handlers"
-
 	"github.com/gin-gonic/gin"
+	"gitlab.com/whodo-projects/saas/whodo-api-auth/shared/permissions"
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/application/usecases"
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/interfaces/http/handlers"
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/interfaces/http/handlers/websocket/hub"
+	"gorm.io/gorm"
 )
 
-func RegisterProductRoutes(router *gin.Engine, productUseCase *usecases.ProductsUseCase) {
-	handler := handlers.NewProductHandler(productUseCase)
+func RegisterProductRoutes(
+	r *gin.Engine,
+	productUseCase *usecases.ProductsUseCase,
+	h *hub.Hub,
+	auth gin.HandlerFunc,
+	db *gorm.DB,
+	permissionService *permissions.PermissionService,
+) {
+	handler := handlers.NewProductHandler(productUseCase, db, permissionService)
 
-	api := router.Group("/api/v1")
-	{
-		api.GET("/products", handler.GetProducts)
-		// Endpoints do Produto Principal
-		api.POST("/products", handler.CreateProduct)
-		api.GET("/products/:id", handler.GetProduct)
-		api.PUT("/products/:id", handler.UpdateProduct)
-		api.DELETE("/products/:id", handler.DeleteProduct)
+	api := r.Group("/api/v1")
+	api.Use(auth)
 
-		// Endpoints para Imagens
-		api.POST("/products/:id/images", handler.CreateProductImage)
-		api.PUT("/products/:id/images/:image_id", handler.UpdateProductImage)
-		api.DELETE("/products/:id/images/:image_id", handler.DeleteProductImage)
-
-		// Endpoints para SEO
-		api.GET("/products/:id/seo", handler.GetProductSEO)
-		api.POST("/products/:id/seo", handler.CreateOrUpdateProductSEO)
-
-		api.PUT("/products/:id/categories", handler.UpdateProductCategories)
-	}
+	api.GET("/products", handler.GetProducts)
+	api.POST("/products", handler.CreateProduct)
+	api.GET("/products/:id", handler.GetProduct)
+	api.PUT("/products/:id", handler.UpdateProduct)
+	api.DELETE("/products/:id", handler.DeleteProduct)
+	api.POST("/products/:id/images", handler.CreateProductImage)
+	api.PUT("/products/:id/images/:image_id", handler.UpdateProductImage)
+	api.DELETE("/products/:id/images/:image_id", handler.DeleteProductImage)
+	api.GET("/products/:id/seo", handler.GetProductSEO)
+	api.POST("/products/:id/seo", handler.CreateOrUpdateProductSEO)
+	api.PUT("/products/:id/categories", handler.UpdateProductCategories)
 }

@@ -1,38 +1,76 @@
 package handlers
 
 import (
+	"log"
 	"net/http"
 	"strconv"
 
-	"GoModuleProducts/internal/application/usecases"
-	"GoModuleProducts/internal/domain/models"
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/application/usecases"
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/domain/models"
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/interfaces/http/handlers/permissions"
 
 	"github.com/gin-gonic/gin"
+	auth "gitlab.com/whodo-projects/saas/whodo-api-auth/shared/permissions"
+	"gorm.io/gorm"
 )
 
 type ProductHandler struct {
-	productUseCase *usecases.ProductsUseCase
+	productUseCase    *usecases.ProductsUseCase
+	db                *gorm.DB
+	permissionService *auth.PermissionService
 }
 
-func NewProductHandler(productUseCase *usecases.ProductsUseCase) *ProductHandler {
-	return &ProductHandler{productUseCase: productUseCase}
+func NewProductHandler(productUseCase *usecases.ProductsUseCase, db *gorm.DB, permissionService *auth.PermissionService) *ProductHandler {
+	return &ProductHandler{productUseCase: productUseCase, db: db, permissionService: permissionService}
 }
 
 func (h *ProductHandler) CreateProduct(c *gin.Context) {
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	// Correção aplicada: tratar erro da verificação de permissão
+	ok, err := h.permissionService.HasPermission(sessUser.ID, permissions.EDIT_PRODUCT)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar permissões"})
+		return
+	}
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Sem permissão para criar produto"})
+		return
+	}
+
 	var product models.Product
 	if err := c.ShouldBindJSON(&product); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if err := h.productUseCase.CreateProduct(&product); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+
+	tx := h.db.Begin()
+	if err := tx.Create(&product).Error; err != nil {
+		tx.Rollback()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao criar produto"})
 		return
 	}
+	pivot := models.ProductsCompanies{ProductID: product.ID, CompanyID: uint(*sessUser.CompanyID)}
+	if err := tx.Create(&pivot).Error; err != nil {
+		tx.Rollback()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao vincular produto à empresa"})
+		return
+	}
+	tx.Commit()
 	c.JSON(http.StatusCreated, product)
 }
 
 func (h *ProductHandler) GetProducts(c *gin.Context) {
-	products, err := h.productUseCase.GetProducts()
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+	products, err := h.productUseCase.GetProductsByCompany(uint(*sessUser.CompanyID))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		return
@@ -44,9 +82,26 @@ func (h *ProductHandler) GetProduct(c *gin.Context) {
 	idStr := c.Param("id")
 	id, err := strconv.ParseUint(idStr, 10, 32)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid product ID"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de produto inválido"})
 		return
 	}
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	// Correção aplicada: tratar erro da verificação de pertencimento
+	belongs, err := h.productUseCase.ProductBelongsToCompany(uint(id), uint(*sessUser.CompanyID))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar empresa do produto"})
+		return
+	}
+	if !belongs {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Produto não pertence à empresa"})
+		return
+	}
+
 	product, err := h.productUseCase.GetProduct(uint(id))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -59,9 +114,44 @@ func (h *ProductHandler) UpdateProduct(c *gin.Context) {
 	idStr := c.Param("id")
 	id, err := strconv.ParseUint(idStr, 10, 32)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid product ID"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de produto inválido"})
 		return
 	}
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	log.Printf("Usuário autenticado: ID=%d, CompanyID=%v", sessUser.ID, sessUser.CompanyID)
+
+	// Correção aplicada: tratar erro da verificação de permissão
+	ok, err := h.permissionService.HasPermission(sessUser.ID, permissions.EDIT_PRODUCT)
+
+	log.Printf("Permissão EDIT_PRODUCT para user %d: %v, erro: %v", sessUser.ID, ok, err)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar permissões"})
+		return
+	}
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Sem permissão para editar produto"})
+		return
+	}
+
+	// Correção aplicada: tratar erro da verificação de pertencimento
+	belongs, err := h.productUseCase.ProductBelongsToCompany(uint(id), uint(*sessUser.CompanyID))
+
+	log.Printf("Produto pertence à empresa do usuário? %v (Produto ID=%d, Empresa ID=%d)", belongs, id, *sessUser.CompanyID)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar empresa do produto"})
+		return
+	}
+	if !belongs {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Produto não pertence à empresa"})
+		return
+	}
+
 	var product models.Product
 	if err := c.ShouldBindJSON(&product); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -79,23 +169,80 @@ func (h *ProductHandler) DeleteProduct(c *gin.Context) {
 	idStr := c.Param("id")
 	id, err := strconv.ParseUint(idStr, 10, 32)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid product ID"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de produto inválido"})
 		return
 	}
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	// Correção aplicada: tratar erro da verificação de permissão
+	ok, err := h.permissionService.HasPermission(sessUser.ID, permissions.EDIT_PRODUCT)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar permissões"})
+		return
+	}
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Sem permissão para excluir produto"})
+		return
+	}
+
+	// Correção aplicada: tratar erro da verificação de pertencimento
+	belongs, err := h.productUseCase.ProductBelongsToCompany(uint(id), uint(*sessUser.CompanyID))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar empresa do produto"})
+		return
+	}
+	if !belongs {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Produto não pertence à empresa"})
+		return
+	}
+
 	if err := h.productUseCase.DeleteProduct(uint(id)); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "Product deleted successfully"})
+	c.JSON(http.StatusOK, gin.H{"message": "Produto excluído com sucesso"})
 }
 
 func (h *ProductHandler) CreateProductImage(c *gin.Context) {
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	// Correção aplicada: tratar erro da verificação de permissão
+	ok, err := h.permissionService.HasPermission(sessUser.ID, permissions.EDIT_PRODUCT)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar permissões"})
+		return
+	}
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Sem permissão para criar imagem de produto"})
+		return
+	}
+
 	productIdStr := c.Param("id")
 	productId, err := strconv.ParseUint(productIdStr, 10, 32)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid product ID"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de produto inválido"})
 		return
 	}
+
+	// Correção aplicada: verificar pertencimento ANTES de operar
+	belongs, err := h.productUseCase.ProductBelongsToCompany(uint(productId), uint(*sessUser.CompanyID))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar empresa do produto"})
+		return
+	}
+	if !belongs {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Produto não pertence à empresa"})
+		return
+	}
+
 	var image models.ProductImage
 	if err := c.ShouldBindJSON(&image); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -113,15 +260,34 @@ func (h *ProductHandler) UpdateProductImage(c *gin.Context) {
 	imageIdStr := c.Param("image_id")
 	imageId, err := strconv.ParseUint(imageIdStr, 10, 32)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid image ID"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de imagem inválido"})
 		return
 	}
+
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
 	var image models.ProductImage
 	if err := c.ShouldBindJSON(&image); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	image.ID = uint(imageId)
+
+	// Correção aplicada: verificar pertencimento ANTES de operar
+	belongs, err := h.productUseCase.ProductBelongsToCompany(image.ProductID, uint(*sessUser.CompanyID))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar empresa do produto"})
+		return
+	}
+	if !belongs {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Produto não pertence à empresa"})
+		return
+	}
+
 	if err := h.productUseCase.UpdateProductImage(&image); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -133,23 +299,76 @@ func (h *ProductHandler) DeleteProductImage(c *gin.Context) {
 	imageIdStr := c.Param("image_id")
 	imageId, err := strconv.ParseUint(imageIdStr, 10, 32)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid image ID"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de imagem inválido"})
 		return
 	}
+
+	// Obter imagem antes de verificar permissões
+	image, err := h.productUseCase.GetProductImage(uint(imageId))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Imagem não encontrada"})
+		return
+	}
+
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	// Correção aplicada: tratar erro da verificação de permissão
+	ok, err := h.permissionService.HasPermission(sessUser.ID, permissions.EDIT_PRODUCT)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar permissões"})
+		return
+	}
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Sem permissão para excluir imagem de produto"})
+		return
+	}
+
+	// Correção aplicada: verificar pertencimento
+	belongs, err := h.productUseCase.ProductBelongsToCompany(image.ProductID, uint(*sessUser.CompanyID))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar empresa do produto"})
+		return
+	}
+	if !belongs {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Produto não pertence à empresa"})
+		return
+	}
+
 	if err := h.productUseCase.DeleteProductImage(uint(imageId)); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "Image deleted successfully"})
+	c.JSON(http.StatusOK, gin.H{"message": "Imagem excluída com sucesso"})
 }
 
 func (h *ProductHandler) GetProductSEO(c *gin.Context) {
 	productIdStr := c.Param("id")
 	productId, err := strconv.ParseUint(productIdStr, 10, 32)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid product ID"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de produto inválido"})
 		return
 	}
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	// Correção aplicada: tratar erro da verificação de pertencimento
+	belongs, err := h.productUseCase.ProductBelongsToCompany(uint(productId), uint(*sessUser.CompanyID))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar empresa do produto"})
+		return
+	}
+	if !belongs {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Produto não pertence à empresa"})
+		return
+	}
+
 	seo, err := h.productUseCase.GetProductSEO(uint(productId))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -162,9 +381,26 @@ func (h *ProductHandler) CreateOrUpdateProductSEO(c *gin.Context) {
 	productIdStr := c.Param("id")
 	productId, err := strconv.ParseUint(productIdStr, 10, 32)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid product ID"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de produto inválido"})
 		return
 	}
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	// Correção aplicada: tratar erro da verificação de pertencimento
+	belongs, err := h.productUseCase.ProductBelongsToCompany(uint(productId), uint(*sessUser.CompanyID))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar empresa do produto"})
+		return
+	}
+	if !belongs {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Produto não pertence à empresa"})
+		return
+	}
+
 	var seo models.ProductSEO
 	if err := c.ShouldBindJSON(&seo); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -182,7 +418,34 @@ func (h *ProductHandler) UpdateProductCategories(c *gin.Context) {
 	idStr := c.Param("id")
 	id, err := strconv.ParseUint(idStr, 10, 32)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid product ID"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de produto inválido"})
+		return
+	}
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	// Correção aplicada: tratar erro da verificação de permissão
+	ok, err := h.permissionService.HasPermission(sessUser.ID, permissions.EDIT_PRODUCT)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar permissões"})
+		return
+	}
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Sem permissão para atualizar categorias"})
+		return
+	}
+
+	// Correção aplicada: tratar erro da verificação de pertencimento
+	belongs, err := h.productUseCase.ProductBelongsToCompany(uint(id), uint(*sessUser.CompanyID))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar empresa do produto"})
+		return
+	}
+	if !belongs {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Produto não pertence à empresa"})
 		return
 	}
 
@@ -199,5 +462,5 @@ func (h *ProductHandler) UpdateProductCategories(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Product categories updated successfully"})
+	c.JSON(http.StatusOK, gin.H{"message": "Categorias do produto atualizadas com sucesso"})
 }
