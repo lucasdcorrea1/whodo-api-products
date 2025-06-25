@@ -6,6 +6,7 @@ import (
 	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/application/usecases"
 	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/interfaces/http/handlers"
 	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/interfaces/http/handlers/websocket/hub"
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/persistence/repositories"
 	"gorm.io/gorm"
 )
 
@@ -16,8 +17,14 @@ func RegisterProductRoutes(
 	auth gin.HandlerFunc,
 	db *gorm.DB,
 	permissionService *permissions.PermissionService,
+
 ) {
-	handler := handlers.NewProductHandler(productUseCase, db, permissionService)
+	productStockGroupRepo := repositories.NewProductStockGroupRepository(db)
+	productRepo := repositories.NewProductRepository(db)
+	importXLSXUseCase := usecases.NewImportProductsXLSXUseCase(productRepo)
+	exportXLSXUseCase := usecases.NewExportProductsXLSXUseCase(productRepo)
+
+	handler := handlers.NewProductHandler(productUseCase, db, permissionService, productStockGroupRepo, importXLSXUseCase, exportXLSXUseCase)
 
 	api := r.Group("/api/v1")
 	api.Use(auth)
@@ -33,4 +40,6 @@ func RegisterProductRoutes(
 	api.GET("/products/:id/seo", handler.GetProductSEO)
 	api.POST("/products/:id/seo", handler.CreateOrUpdateProductSEO)
 	api.PUT("/products/:id/categories", handler.UpdateProductCategories)
+	api.POST("/products/import-xlsx", handler.ImportProductsXLSX)
+	api.GET("/products/export-xlsx", handler.ExportProductsXLSX)
 }

@@ -7,6 +7,7 @@ import (
 
 	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/application/usecases"
 	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/domain/models"
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/domain/repository"
 	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/interfaces/http/handlers/permissions"
 
 	"github.com/gin-gonic/gin"
@@ -15,13 +16,31 @@ import (
 )
 
 type ProductHandler struct {
-	productUseCase    *usecases.ProductsUseCase
-	db                *gorm.DB
-	permissionService *auth.PermissionService
+	productUseCase        *usecases.ProductsUseCase
+	db                    *gorm.DB
+	permissionService     *auth.PermissionService
+	productStockGroupRepo repository.ProductStockGroupRepository
+
+	importXLSXUseCase *usecases.ImportProductsXLSXUseCase
+	exportXLSXUseCase *usecases.ExportProductsXLSXUseCase
 }
 
-func NewProductHandler(productUseCase *usecases.ProductsUseCase, db *gorm.DB, permissionService *auth.PermissionService) *ProductHandler {
-	return &ProductHandler{productUseCase: productUseCase, db: db, permissionService: permissionService}
+func NewProductHandler(
+	productUseCase *usecases.ProductsUseCase,
+	db *gorm.DB,
+	permissionService *auth.PermissionService,
+	productStockGroupRepo repository.ProductStockGroupRepository,
+	importXLSX *usecases.ImportProductsXLSXUseCase,
+	exportXLSX *usecases.ExportProductsXLSXUseCase,
+) *ProductHandler {
+	return &ProductHandler{
+		productUseCase:        productUseCase,
+		db:                    db,
+		permissionService:     permissionService,
+		productStockGroupRepo: productStockGroupRepo,
+		importXLSXUseCase:     importXLSX,
+		exportXLSXUseCase:     exportXLSX,
+	}
 }
 
 func (h *ProductHandler) CreateProduct(c *gin.Context) {
@@ -463,4 +482,93 @@ func (h *ProductHandler) UpdateProductCategories(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Categorias do produto atualizadas com sucesso"})
+}
+
+func (h *ProductHandler) GetProductStockGroups(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := strconv.ParseUint(idStr, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID inválido"})
+		return
+	}
+
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	belongs, err := h.productUseCase.ProductBelongsToCompany(uint(id), uint(*sessUser.CompanyID))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar vínculo do produto"})
+		return
+	}
+	if !belongs {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Produto não pertence à empresa"})
+		return
+	}
+
+	links, err := h.productStockGroupRepo.FindByProductIDWithPreload(uint(id))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao buscar vínculos de estoque"})
+		return
+	}
+
+	var stockGroups []any
+	for _, link := range links {
+		if link.StockGroup != nil {
+			stockGroups = append(stockGroups, link.StockGroup)
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"product_id":   id,
+		"stock_groups": stockGroups,
+	})
+}
+
+func (h *ProductHandler) ExportProductsXLSX(c *gin.Context) {
+	data, filename, err := h.exportXLSXUseCase.Execute()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao exportar produtos: " + err.Error()})
+		return
+	}
+
+	c.Header("Content-Disposition", "attachment; filename="+filename)
+	c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", data)
+}
+
+func (h *ProductHandler) ImportProductsXLSX(c *gin.Context) {
+	file, err := c.FormFile("file")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Arquivo não enviado"})
+		return
+	}
+
+	src, err := file.Open()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao abrir arquivo"})
+		return
+	}
+	defer src.Close()
+
+	// Salva temporariamente em disco (excelize precisa de caminho)
+	tempPath := "/tmp/" + file.Filename
+	if err := c.SaveUploadedFile(file, tempPath); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao salvar temporário"})
+		return
+	}
+
+	result, err := h.importXLSXUseCase.Execute(tempPath)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao importar: " + err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message":  "Importação finalizada",
+		"inserted": result.Inserted,
+		"updated":  result.Updated,
+		"errors":   result.Errors,
+	})
 }

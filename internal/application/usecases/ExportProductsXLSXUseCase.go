@@ -1,0 +1,80 @@
+// internal/application/usecases/export_products_xlsx.go
+package usecases
+
+import (
+	"bytes"
+	"fmt"
+	"time"
+
+	"github.com/xuri/excelize/v2"
+	"gitlab.com/whodo-projects/saas/whodo-api/products/internal/domain/repository"
+)
+
+type ExportProductsXLSXUseCase struct {
+	ProductRepo repository.ProductRepository
+}
+
+func NewExportProductsXLSXUseCase(repo repository.ProductRepository) *ExportProductsXLSXUseCase {
+	return &ExportProductsXLSXUseCase{ProductRepo: repo}
+}
+
+func (uc *ExportProductsXLSXUseCase) Execute() ([]byte, string, error) {
+	products, err := uc.ProductRepo.FindAll()
+	if err != nil {
+		return nil, "", err
+	}
+
+	file := excelize.NewFile()
+	sheet := "Produtos"
+	file.NewSheet(sheet)
+	file.DeleteSheet("Sheet1")
+
+	headers := []string{
+		"ID", "Title", "ProductType", "Vendor", "Status",
+		"SKU", "Barcode", "Price", "Discount", "CompareAtPrice",
+		"Weight", "Width", "Height", "Depth",
+		"Description", "ShowInStore", "FreeShipping",
+	}
+
+	for colIdx, header := range headers {
+		cell, _ := excelize.CoordinatesToCellName(colIdx+1, 1)
+		file.SetCellValue(sheet, cell, header)
+	}
+
+	for rowIdx, product := range products {
+		row := rowIdx + 2
+
+		values := []interface{}{
+			product.ID,
+			product.Title,
+			product.ProductType,
+			product.Vendor,
+			product.Status,
+			product.SKU,
+			product.Barcode,
+			product.Price,
+			product.Discount,
+			product.CompareAtPrice,
+			product.Weight,
+			product.Width,
+			product.Height,
+			product.Depth,
+			product.Description,
+			product.ShowInStore,
+			product.FreeShipping,
+		}
+
+		for colIdx, val := range values {
+			cell, _ := excelize.CoordinatesToCellName(colIdx+1, row)
+			file.SetCellValue(sheet, cell, val)
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := file.Write(&buf); err != nil {
+		return nil, "", err
+	}
+
+	filename := fmt.Sprintf("produtos_export_%s.xlsx", time.Now().Format("2006-01-02"))
+	return buf.Bytes(), filename, nil
+}

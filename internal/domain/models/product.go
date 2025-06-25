@@ -5,7 +5,6 @@ import (
 	"time"
 
 	category "gitlab.com/whodo-projects/saas/whodo-api-categories/shared/models"
-	stockgroup "gitlab.com/whodo-projects/saas/whodo-api-stock_group/shared/models"
 )
 
 // ----------------------------------------------------
@@ -30,6 +29,8 @@ type Product struct {
 	Height float64 `json:"height"`
 	Depth  float64 `json:"depth"`
 
+	Description string `json:"description"`
+
 	// Datas
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
@@ -48,10 +49,6 @@ type Product struct {
 
 	// Relação N:N com Tags (via tabela de junção ProductTag)
 	Tags []Tag `json:"tags" gorm:"many2many:product_tags;"`
-
-	// Grupo de estoque (relacionamento opcional)
-	StockGroupID *uint                  `json:"stock_group_id"`
-	StockGroup   *stockgroup.StockGroup `json:"stock_group" gorm:"foreignKey:StockGroupID"`
 }
 
 // ----------------------------------------------------

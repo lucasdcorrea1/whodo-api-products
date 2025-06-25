@@ -1,8 +1,8 @@
 module gitlab.com/whodo-projects/saas/whodo-api/products
 
-go 1.22
+go 1.23.0
 
-toolchain go1.23.4
+toolchain go1.24.3
 
 require (
 	// GoModuleCommon v0.0.0-00010101000000-000000000000
@@ -53,8 +53,14 @@ require (
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.2 // indirect
 	github.com/pelletier/go-toml/v2 v2.2.3 // indirect
+	github.com/richardlehane/mscfb v1.0.4 // indirect
+	github.com/richardlehane/msoleps v1.0.4 // indirect
+	github.com/tiendc/go-deepcopy v1.6.0 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/ugorji/go/codec v1.2.12 // indirect
+	github.com/xuri/efp v0.0.1 // indirect
+	github.com/xuri/excelize/v2 v2.9.1 // indirect
+	github.com/xuri/nfp v0.0.1 // indirect
 	gitlab.com/whodo-projects/saas/whodo-api-categories v0.0.2 // indirect
 	gitlab.com/whodo-projects/saas/whodo-api-companies v0.0.2 // indirect
 	gitlab.com/whodo-projects/saas/whodo-api-permissions v0.0.5 // indirect
@@ -62,10 +68,10 @@ require (
 	gitlab.com/whodo-projects/saas/whodo-api-stock_group v0.0.2 // indirect
 	go.uber.org/multierr v1.10.0 // indirect
 	golang.org/x/arch v0.14.0 // indirect
-	golang.org/x/crypto v0.33.0 // indirect
-	golang.org/x/net v0.35.0 // indirect
-	golang.org/x/sys v0.30.0 // indirect
-	golang.org/x/text v0.22.0 // indirect
+	golang.org/x/crypto v0.38.0 // indirect
+	golang.org/x/net v0.40.0 // indirect
+	golang.org/x/sys v0.33.0 // indirect
+	golang.org/x/text v0.25.0 // indirect
 	golang.org/x/tools v0.21.1-0.20240508182429-e35e4ccd0d2d // indirect
 	google.golang.org/protobuf v1.36.5 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
