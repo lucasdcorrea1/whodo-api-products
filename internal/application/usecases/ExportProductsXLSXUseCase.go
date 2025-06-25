@@ -1,4 +1,3 @@
-// internal/application/usecases/export_products_xlsx.go
 package usecases
 
 import (
@@ -34,6 +33,7 @@ func (uc *ExportProductsXLSXUseCase) Execute() ([]byte, string, error) {
 		"SKU", "Barcode", "Price", "Discount", "CompareAtPrice",
 		"Weight", "Width", "Height", "Depth",
 		"Description", "ShowInStore", "FreeShipping",
+		"ImageURL",
 	}
 
 	for colIdx, header := range headers {
@@ -43,6 +43,11 @@ func (uc *ExportProductsXLSXUseCase) Execute() ([]byte, string, error) {
 
 	for rowIdx, product := range products {
 		row := rowIdx + 2
+
+		var imageURL string
+		if product.Images != nil && len(*product.Images) > 0 {
+			imageURL = (*product.Images)[0].URL
+		}
 
 		values := []interface{}{
 			product.ID,
@@ -62,6 +67,7 @@ func (uc *ExportProductsXLSXUseCase) Execute() ([]byte, string, error) {
 			product.Description,
 			product.ShowInStore,
 			product.FreeShipping,
+			imageURL,
 		}
 
 		for colIdx, val := range values {

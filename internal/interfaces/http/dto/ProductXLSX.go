@@ -19,4 +19,5 @@ type ProductXLSX struct {
 	Description    string
 	ShowInStore    bool
 	FreeShipping   bool
+	ImageURL       string
 }
