@@ -528,7 +528,13 @@ func (h *ProductHandler) GetProductStockGroups(c *gin.Context) {
 }
 
 func (h *ProductHandler) ExportProductsXLSX(c *gin.Context) {
-	data, filename, err := h.exportXLSXUseCase.Execute()
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	data, filename, err := h.exportXLSXUseCase.Execute(uint(*sessUser.CompanyID))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao exportar produtos: " + err.Error()})
 		return
@@ -539,6 +545,12 @@ func (h *ProductHandler) ExportProductsXLSX(c *gin.Context) {
 }
 
 func (h *ProductHandler) ImportProductsXLSX(c *gin.Context) {
+	sessUser, err := h.permissionService.GetUser(c)
+	if err != nil || sessUser.CompanyID == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
 	file, err := c.FormFile("file")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Arquivo não enviado"})
@@ -552,14 +564,16 @@ func (h *ProductHandler) ImportProductsXLSX(c *gin.Context) {
 	}
 	defer src.Close()
 
-	// Salva temporariamente em disco (excelize precisa de caminho)
 	tempPath := "/tmp/" + file.Filename
 	if err := c.SaveUploadedFile(file, tempPath); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao salvar temporário"})
 		return
 	}
 
-	result, err := h.importXLSXUseCase.Execute(tempPath)
+	overwriteStr := c.PostForm("overwrite")
+	overwrite := overwriteStr == "true"
+
+	result, err := h.importXLSXUseCase.Execute(tempPath, uint(*sessUser.CompanyID), overwrite)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao importar: " + err.Error()})
 		return

@@ -29,4 +29,5 @@ type ProductRepository interface {
 	// Outros métodos para variantes, categorias, tags, inventário etc. podem ser adicionados conforme necessário.
 	CheckCompanyOwnership(productID uint, companyID uint) (bool, error)
 	FindByCompanyID(companyID uint) ([]models.Product, error)
+	LinkProductToCompany(productID uint, companyID uint) error
 }

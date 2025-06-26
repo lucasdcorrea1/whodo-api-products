@@ -17,8 +17,8 @@ func NewExportProductsXLSXUseCase(repo repository.ProductRepository) *ExportProd
 	return &ExportProductsXLSXUseCase{ProductRepo: repo}
 }
 
-func (uc *ExportProductsXLSXUseCase) Execute() ([]byte, string, error) {
-	products, err := uc.ProductRepo.FindAll()
+func (uc *ExportProductsXLSXUseCase) Execute(companyID uint) ([]byte, string, error) {
+	products, err := uc.ProductRepo.FindByCompanyID(companyID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -65,8 +65,8 @@ func (uc *ExportProductsXLSXUseCase) Execute() ([]byte, string, error) {
 			product.Height,
 			product.Depth,
 			product.Description,
-			product.ShowInStore,
-			product.FreeShipping,
+			boolToSimNao(product.ShowInStore),
+			boolToSimNao(product.FreeShipping),
 			imageURL,
 		}
 
@@ -83,4 +83,11 @@ func (uc *ExportProductsXLSXUseCase) Execute() ([]byte, string, error) {
 
 	filename := fmt.Sprintf("produtos_export_%s.xlsx", time.Now().Format("2006-01-02"))
 	return buf.Bytes(), filename, nil
+}
+
+func boolToSimNao(b bool) string {
+	if b {
+		return "Sim"
+	}
+	return "Não"
 }

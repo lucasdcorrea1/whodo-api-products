@@ -117,10 +117,12 @@ func (r *ProductRepositoryImpl) Update(product *models.Product) error {
 	}
 
 	var validImages []models.ProductImage
-	for _, img := range *product.Images {
-		if img.URL != "" {
-			img.ProductID = product.ID
-			validImages = append(validImages, img)
+	if product.Images != nil {
+		for _, img := range *product.Images {
+			if img.URL != "" {
+				img.ProductID = product.ID
+				validImages = append(validImages, img)
+			}
 		}
 	}
 
@@ -140,9 +142,16 @@ func (r *ProductRepositoryImpl) Update(product *models.Product) error {
 		}
 	}
 
-	if err := tx.Model(product).Association("Images").Replace(validImages); err != nil {
-		tx.Rollback()
-		return err
+	if len(validImages) > 0 {
+		if err := tx.Model(product).Association("Images").Replace(validImages); err != nil {
+			tx.Rollback()
+			return err
+		}
+	} else {
+		if err := tx.Model(product).Association("Images").Clear(); err != nil {
+			tx.Rollback()
+			return err
+		}
 	}
 
 	var currentCategories []categorymodels.Category
@@ -176,9 +185,16 @@ func (r *ProductRepositoryImpl) Update(product *models.Product) error {
 		}
 	}
 
-	if err := tx.Model(product).Association("Categories").Replace(validCategories); err != nil {
-		tx.Rollback()
-		return err
+	if len(validCategories) > 0 {
+		if err := tx.Model(product).Association("Categories").Replace(validCategories); err != nil {
+			tx.Rollback()
+			return err
+		}
+	} else {
+		if err := tx.Model(product).Association("Categories").Clear(); err != nil {
+			tx.Rollback()
+			return err
+		}
 	}
 
 	if err := tx.Save(product).Error; err != nil {
@@ -280,4 +296,12 @@ func (r *ProductRepositoryImpl) GetProductImage(imageID uint) (*models.ProductIm
 		return nil, err
 	}
 	return &image, nil
+}
+
+func (r *ProductRepositoryImpl) LinkProductToCompany(productID uint, companyID uint) error {
+	pivot := models.ProductsCompanies{
+		ProductID: productID,
+		CompanyID: companyID,
+	}
+	return r.db.Create(&pivot).Error
 }

@@ -31,14 +31,18 @@ func NewImportProductsXLSXUseCase(repo repository.ProductRepository) *ImportProd
 	return &ImportProductsXLSXUseCase{ProductRepo: repo}
 }
 
-func (uc *ImportProductsXLSXUseCase) Execute(filePath string) (*ImportResult, error) {
+func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, overwrite bool) (*ImportResult, error) {
+	fmt.Println("Iniciando importação de produtos XLSX...")
+
 	f, err := excelize.OpenFile(filePath)
 	if err != nil {
+		fmt.Println("Erro ao abrir planilha:", err)
 		return nil, err
 	}
 
 	rows, err := f.GetRows("Produtos")
 	if err != nil {
+		fmt.Println("Erro ao ler aba 'Produtos':", err)
 		return nil, err
 	}
 
@@ -51,10 +55,13 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string) (*ImportResult, er
 	for i, col := range header {
 		colMap[strings.ToLower(col)] = i
 	}
+	fmt.Println("Colunas identificadas:", colMap)
 
 	result := &ImportResult{}
 
 	for i, row := range rows[1:] {
+		fmt.Println("Processando linha", i+2)
+
 		var produto models.Product
 		var idParsed uint64
 
@@ -83,9 +90,9 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string) (*ImportResult, er
 		produto.Depth = safeFloat(row, colMap, "depth")
 		produto.UpdatedAt = time.Now()
 
-		// 👉 trata imagem remota da coluna imageurl
 		imageURL := safeGet(row, colMap, "imageurl")
 		if imageURL != "" && strings.HasPrefix(imageURL, "http") {
+			fmt.Println("Fazendo upload da imagem da linha", i+2, "URL:", imageURL)
 			cdnURL, err := uploadImageFromURL(imageURL)
 			if err != nil {
 				result.Errors = append(result.Errors, fmt.Sprintf("Erro ao processar imagem linha %d: %v", i+2, err))
@@ -103,25 +110,45 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string) (*ImportResult, er
 		if produto.ID > 0 {
 			existing, err := uc.ProductRepo.FindByID(produto.ID)
 			if err == nil && existing != nil {
-				produto.CreatedAt = existing.CreatedAt
-				if err := uc.ProductRepo.Update(&produto); err != nil {
-					result.Errors = append(result.Errors, fmt.Sprintf("Erro ao atualizar linha %d: %v", i+2, err))
+				isOwner, err := uc.ProductRepo.CheckCompanyOwnership(produto.ID, companyID)
+				if err != nil {
+					result.Errors = append(result.Errors, fmt.Sprintf("Erro ao verificar vínculo da linha %d: %v", i+2, err))
+					continue
+				}
+				if !isOwner {
+					result.Errors = append(result.Errors, fmt.Sprintf("Produto da linha %d não pertence à sua empresa", i+2))
+					continue
+				}
+
+				if overwrite {
+					produto.CreatedAt = existing.CreatedAt
+					if err := uc.ProductRepo.Update(&produto); err != nil {
+						result.Errors = append(result.Errors, fmt.Sprintf("Erro ao atualizar linha %d: %v", i+2, err))
+					} else {
+						result.Updated++
+					}
 				} else {
-					result.Updated++
+					result.Errors = append(result.Errors, fmt.Sprintf("Produto na linha %d já existe e 'overwrite' está desativado", i+2))
 				}
 			} else {
 				result.Errors = append(result.Errors, fmt.Sprintf("ID não encontrado na linha %d", i+2))
 			}
 		} else {
 			produto.CreatedAt = time.Now()
+
 			if err := uc.ProductRepo.Create(&produto); err != nil {
 				result.Errors = append(result.Errors, fmt.Sprintf("Erro ao inserir linha %d: %v", i+2, err))
 			} else {
+				if err := uc.ProductRepo.LinkProductToCompany(produto.ID, companyID); err != nil {
+					result.Errors = append(result.Errors, fmt.Sprintf("Erro ao vincular produto à empresa na linha %d: %v", i+2, err))
+					continue
+				}
 				result.Inserted++
 			}
 		}
 	}
 
+	fmt.Println("Importação finalizada. Inseridos:", result.Inserted, "Atualizados:", result.Updated, "Erros:", len(result.Errors))
 	return result, nil
 }
 
@@ -145,7 +172,7 @@ func uploadImageFromURL(imageURL string) (string, error) {
 
 	writer.Close()
 
-	req, err := http.NewRequest("POST", "http://localhost:8035/api/v1/upload/image", &buf)
+	req, err := http.NewRequest("POST", "http://localhost:8041/api/v1/upload/image", &buf)
 	if err != nil {
 		return "", err
 	}
@@ -188,77 +215,13 @@ func safeFloat(row []string, colMap map[string]int, key string) float64 {
 }
 
 func safeBool(row []string, colMap map[string]int, key string) bool {
-	val := strings.ToLower(safeGet(row, colMap, key))
-	return val == "true" || val == "1" || val == "sim"
-}
-
-func (uc *ImportProductsXLSXUseCase) Preview(filePath string) ([]models.Product, []string, error) {
-	f, err := excelize.OpenFile(filePath)
-	if err != nil {
-		return nil, nil, err
+	val := strings.ToLower(strings.Trim(safeGet(row, colMap, key), " \""))
+	switch val {
+	case "true", "1", "sim":
+		return true
+	case "false", "0", "não", "nao":
+		return false
+	default:
+		return false
 	}
-
-	rows, err := f.GetRows("Produtos")
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(rows) < 2 {
-		return nil, nil, fmt.Errorf("planilha sem dados")
-	}
-
-	header := rows[0]
-	colMap := map[string]int{}
-	for i, col := range header {
-		colMap[strings.ToLower(col)] = i
-	}
-
-	var produtos []models.Product
-	var erros []string
-
-	for i, row := range rows[1:] {
-		var produto models.Product
-		var idParsed uint64
-
-		if col, ok := colMap["id"]; ok && col < len(row) && row[col] != "" {
-			idParsed, err = strconv.ParseUint(row[col], 10, 64)
-			if err == nil {
-				produto.ID = uint(idParsed)
-			}
-		}
-
-		produto.Title = safeGet(row, colMap, "title")
-		produto.SKU = safeGet(row, colMap, "sku")
-		produto.ProductType = safeGet(row, colMap, "product_type")
-		produto.Vendor = safeGet(row, colMap, "vendor")
-		produto.Status = safeGet(row, colMap, "status")
-		produto.Barcode = safeGet(row, colMap, "barcode")
-		produto.Description = safeGet(row, colMap, "description")
-		produto.ShowInStore = safeBool(row, colMap, "show_in_store")
-		produto.FreeShipping = safeBool(row, colMap, "free_shipping")
-		produto.Price = safeFloat(row, colMap, "price")
-		produto.Discount = safeFloat(row, colMap, "discount")
-		produto.CompareAtPrice = safeFloat(row, colMap, "compare_at_price")
-		produto.Weight = safeFloat(row, colMap, "weight")
-		produto.Width = safeFloat(row, colMap, "width")
-		produto.Height = safeFloat(row, colMap, "height")
-		produto.Depth = safeFloat(row, colMap, "depth")
-
-		produto.UpdatedAt = time.Now()
-
-		if produto.ID > 0 {
-			_, err := uc.ProductRepo.FindByID(produto.ID)
-			if err == nil {
-				// será atualizado
-			} else {
-				erros = append(erros, fmt.Sprintf("ID não encontrado na linha %d", i+2))
-			}
-		} else {
-			produto.CreatedAt = time.Now()
-			// será inserido (mas não cria)
-		}
-
-		produtos = append(produtos, produto)
-	}
-
-	return produtos, erros, nil
 }
