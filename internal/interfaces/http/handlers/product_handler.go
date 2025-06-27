@@ -580,9 +580,14 @@ func (h *ProductHandler) ImportProductsXLSX(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"message":  "Importação finalizada",
-		"inserted": result.Inserted,
-		"updated":  result.Updated,
-		"errors":   result.Errors,
+		"message":        "Importação finalizada",
+		"inserted":       result.Inserted,
+		"updated":        result.Updated,
+		"errors":         result.Errors,
+		"insertedTitles": result.InsertedTitles,
+		"updatedDetails": result.UpdatedDetails,
+		"newCategories":  result.NewCategories,
+		"imagesUploaded": result.ImagesUploaded,
+		"imagesMissing":  result.ImagesMissing,
 	})
 }

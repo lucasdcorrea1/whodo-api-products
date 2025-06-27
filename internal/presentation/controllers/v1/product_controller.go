@@ -21,7 +21,8 @@ func RegisterProductRoutes(
 ) {
 	productStockGroupRepo := repositories.NewProductStockGroupRepository(db)
 	productRepo := repositories.NewProductRepository(db)
-	importXLSXUseCase := usecases.NewImportProductsXLSXUseCase(productRepo)
+	categoryRepo := repositories.NewCategoryRepository()
+	importXLSXUseCase := usecases.NewImportProductsXLSXUseCase(productRepo, categoryRepo)
 	exportXLSXUseCase := usecases.NewExportProductsXLSXUseCase(productRepo)
 
 	handler := handlers.NewProductHandler(productUseCase, db, permissionService, productStockGroupRepo, importXLSXUseCase, exportXLSXUseCase)

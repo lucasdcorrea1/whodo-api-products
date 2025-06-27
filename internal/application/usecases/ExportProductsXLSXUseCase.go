@@ -3,6 +3,7 @@ package usecases
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/xuri/excelize/v2"
@@ -29,10 +30,13 @@ func (uc *ExportProductsXLSXUseCase) Execute(companyID uint) ([]byte, string, er
 	file.DeleteSheet("Sheet1")
 
 	headers := []string{
-		"ID", "Title", "ProductType", "Vendor", "Status",
-		"SKU", "Barcode", "Price", "Discount", "CompareAtPrice",
+		"ID", "Title", "SKU", "ProductType", "Vendor", "Status", "Barcode",
+		"Description",
+		"ShowInStore", "FreeShipping",
+		"Price", "Discount", "CompareAtPrice",
 		"Weight", "Width", "Height", "Depth",
-		"Description", "ShowInStore", "FreeShipping",
+		"MetaTitle", "MetaDescription", "Slug",
+		"Categorias",
 		"ImageURL",
 	}
 
@@ -49,14 +53,33 @@ func (uc *ExportProductsXLSXUseCase) Execute(companyID uint) ([]byte, string, er
 			imageURL = (*product.Images)[0].URL
 		}
 
+		var metaTitle, metaDescription, slug string
+		if product.SEO != nil {
+			metaTitle = product.SEO.MetaTitle
+			metaDescription = product.SEO.MetaDescription
+			slug = product.SEO.Slug
+		}
+
+		var categorias string
+		if product.Categories != nil && len(*product.Categories) > 0 {
+			var names []string
+			for _, cat := range *product.Categories {
+				names = append(names, cat.Name)
+			}
+			categorias = strings.Join(names, ", ")
+		}
+
 		values := []interface{}{
 			product.ID,
 			product.Title,
+			product.SKU,
 			product.ProductType,
 			product.Vendor,
 			product.Status,
-			product.SKU,
 			product.Barcode,
+			product.Description,
+			boolToSimNao(product.ShowInStore),
+			boolToSimNao(product.FreeShipping),
 			product.Price,
 			product.Discount,
 			product.CompareAtPrice,
@@ -64,9 +87,10 @@ func (uc *ExportProductsXLSXUseCase) Execute(companyID uint) ([]byte, string, er
 			product.Width,
 			product.Height,
 			product.Depth,
-			product.Description,
-			boolToSimNao(product.ShowInStore),
-			boolToSimNao(product.FreeShipping),
+			metaTitle,
+			metaDescription,
+			slug,
+			categorias,
 			imageURL,
 		}
 
