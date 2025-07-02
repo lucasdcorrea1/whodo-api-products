@@ -244,7 +244,7 @@ func uploadImageFromURL(imageURL string) (string, error) {
 
 	writer.Close()
 
-	req, err := http.NewRequest("POST", "http://localhost:8041/api/v1/upload/image", &buf)
+	req, err := http.NewRequest("POST", "https://cdn.api.whodo.com.br/api/v1/upload/image", &buf)
 	if err != nil {
 		return "", err
 	}
