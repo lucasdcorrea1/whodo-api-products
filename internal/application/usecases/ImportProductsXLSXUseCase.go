@@ -130,6 +130,7 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 						categorySet[name] = struct{}{}
 					}
 				} else {
+					fmt.Printf("Categoria EXISTENTE encontrada: %+v\n", *cat)
 					finalCats = append(finalCats, *cat)
 				}
 			}
@@ -243,7 +244,7 @@ func uploadImageFromURL(imageURL string) (string, error) {
 
 	writer.Close()
 
-	req, err := http.NewRequest("POST", "https://cdn.api.whodo.com.br/api/v1/upload/image", &buf)
+	req, err := http.NewRequest("POST", "http://localhost:8041/api/v1/upload/image", &buf)
 	if err != nil {
 		return "", err
 	}
