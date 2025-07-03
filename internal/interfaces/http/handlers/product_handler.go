@@ -534,6 +534,16 @@ func (h *ProductHandler) ExportProductsXLSX(c *gin.Context) {
 		return
 	}
 
+	ok, err := h.permissionService.HasPermission(sessUser.ID, permissions.VIEW_REPORT_PRODUCT)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar permissões"})
+		return
+	}
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Sem permissão para exportar produtos XLSX"})
+		return
+	}
+
 	data, filename, err := h.exportXLSXUseCase.Execute(uint(*sessUser.CompanyID))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao exportar produtos: " + err.Error()})
@@ -548,6 +558,16 @@ func (h *ProductHandler) ImportProductsXLSX(c *gin.Context) {
 	sessUser, err := h.permissionService.GetUser(c)
 	if err != nil || sessUser.CompanyID == nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Usuário não autenticado ou sem empresa"})
+		return
+	}
+
+	ok, err := h.permissionService.HasPermission(sessUser.ID, permissions.PRODUCT_XLSX)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao verificar permissões"})
+		return
+	}
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Sem permissão para importar produtos XLSX"})
 		return
 	}
 
