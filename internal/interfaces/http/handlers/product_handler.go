@@ -593,12 +593,26 @@ func (h *ProductHandler) ImportProductsXLSX(c *gin.Context) {
 	overwriteStr := c.PostForm("overwrite")
 	overwrite := overwriteStr == "true"
 
-	result, err := h.importXLSXUseCase.Execute(tempPath, uint(*sessUser.CompanyID), overwrite)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao importar: " + err.Error()})
+	result, execErr := h.importXLSXUseCase.Execute(tempPath, uint(*sessUser.CompanyID), overwrite)
+
+	if execErr != nil {
+		// ⚠️ Importação falhou por erros críticos — mas ainda assim queremos exibir os erros detalhados
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":          "Erros críticos impedem a importação",
+			"details":        execErr.Error(),
+			"errors":         result.Errors,
+			"inserted":       result.Inserted,
+			"updated":        result.Updated,
+			"insertedTitles": result.InsertedTitles,
+			"updatedDetails": result.UpdatedDetails,
+			"newCategories":  result.NewCategories,
+			"imagesUploaded": result.ImagesUploaded,
+			"imagesMissing":  result.ImagesMissing,
+		})
 		return
 	}
 
+	// ✅ Importação bem-sucedida
 	c.JSON(http.StatusOK, gin.H{
 		"message":        "Importação finalizada",
 		"inserted":       result.Inserted,

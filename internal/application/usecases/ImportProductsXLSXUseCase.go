@@ -74,6 +74,8 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 
 	result := &ImportResult{}
 	categorySet := make(map[string]struct{})
+	var validProducts []models.Product
+	var updateFlags []bool
 
 	for i, row := range rows[1:] {
 		linha := i
@@ -84,14 +86,17 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 
 		title := safeGet(row, colMap, "title")
 		sku := safeGet(row, colMap, "sku")
+		status := safeGet(row, colMap, "status")
 
+		hasID := false
 		if col, ok := colMap["id"]; ok && col < len(row) && row[col] != "" {
 			idParsed, err = strconv.ParseUint(row[col], 10, 64)
-			if err == nil {
-				produto.ID = uint(idParsed)
-			} else {
+			if err != nil {
 				addFieldError(result, linha, "ID", "Formato inválido para ID", title, sku)
 				rowHasError = true
+			} else {
+				produto.ID = uint(idParsed)
+				hasID = true
 			}
 		}
 
@@ -99,41 +104,84 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 			addFieldError(result, linha, "title", "Título obrigatório", title, sku)
 			rowHasError = true
 		}
-		produto.Title = title
-
 		if sku == "" {
-			addFieldError(result, linha, "sku", "SKU não pode ser vazio", title, sku)
+			addFieldError(result, linha, "sku", "SKU obrigatório", title, sku)
 			rowHasError = true
 		}
-		produto.SKU = sku
-
-		status := safeGet(row, colMap, "status")
 		if status == "" {
-			addFieldError(result, linha, "status", "Status não pode ser vazio", title, sku)
+			addFieldError(result, linha, "status", "Status obrigatório", title, sku)
 			rowHasError = true
 		}
-		produto.Status = status
 
-		produto.ProductType = safeGet(row, colMap, "ProductType")
+		if !hasID {
+			existing, _ := uc.ProductRepo.FindBySKU(sku)
+			if existing != nil {
+				addFieldError(result, linha, "sku", "Produto já existe. Para atualizar, use o ID.", title, sku)
+				rowHasError = true
+			}
+		} else {
+			existing, err := uc.ProductRepo.FindByID(produto.ID)
+			if err != nil || existing == nil {
+				addFieldError(result, linha, "ID", "Produto não encontrado para atualização", title, sku)
+				rowHasError = true
+			} else {
+				isOwner, _ := uc.ProductRepo.CheckCompanyOwnership(produto.ID, companyID)
+				if !isOwner {
+					addFieldError(result, linha, "ID", "Produto não pertence à empresa", title, sku)
+					rowHasError = true
+				}
+			}
+		}
+
+		produto.Title = title
+		produto.SKU = sku
+		produto.Status = status
+		produto.ProductType = safeGet(row, colMap, "producttype")
+		if produto.ProductType == "" {
+			addFieldError(result, linha, "ProductType", "Tipo de produto obrigatório", title, sku)
+			rowHasError = true
+		}
 		produto.Vendor = safeGet(row, colMap, "vendor")
 		produto.Barcode = safeGet(row, colMap, "barcode")
 		produto.Description = safeGet(row, colMap, "description")
 		produto.ShowInStore = safeBool(row, colMap, "show_in_store")
 		produto.FreeShipping = safeBool(row, colMap, "free_shipping")
 		produto.Price = safeFloat(row, colMap, "price")
-		produto.Discount = safeFloat(row, colMap, "discount")
-		produto.CompareAtPrice = safeFloat(row, colMap, "CompareAtPrice")
-		produto.Weight = safeFloat(row, colMap, "weight")
-		produto.Width = safeFloat(row, colMap, "width")
-		produto.Height = safeFloat(row, colMap, "height")
-		produto.Depth = safeFloat(row, colMap, "depth")
-		produto.UpdatedAt = time.Now()
-
 		if produto.Price <= 0 {
 			addFieldError(result, linha, "price", "Preço deve ser maior que zero", title, sku)
 			rowHasError = true
 		}
-
+		produto.Discount = safeFloat(row, colMap, "discount")
+		if produto.Discount < 0 {
+			addFieldError(result, linha, "discount", "Desconto não pode ser negativo", title, sku)
+			rowHasError = true
+		}
+		produto.CompareAtPrice = safeFloat(row, colMap, "compareatprice")
+		if produto.CompareAtPrice < 0 {
+			addFieldError(result, linha, "CompareAtPrice", "Preço comparativo não pode ser negativo", title, sku)
+			rowHasError = true
+		}
+		produto.Weight = safeFloat(row, colMap, "weight")
+		if produto.Weight < 0 {
+			addFieldError(result, linha, "weight", "Peso não pode ser negativo", title, sku)
+			rowHasError = true
+		}
+		produto.Width = safeFloat(row, colMap, "width")
+		if produto.Width < 0 {
+			addFieldError(result, linha, "width", "Largura não pode ser negativa", title, sku)
+			rowHasError = true
+		}
+		produto.Height = safeFloat(row, colMap, "height")
+		if produto.Height < 0 {
+			addFieldError(result, linha, "height", "Altura não pode ser negativa", title, sku)
+			rowHasError = true
+		}
+		produto.Depth = safeFloat(row, colMap, "depth")
+		if produto.Depth < 0 {
+			addFieldError(result, linha, "depth", "Profundidade não pode ser negativa", title, sku)
+			rowHasError = true
+		}
+		produto.UpdatedAt = time.Now()
 		produto.SEO = &models.ProductSEO{
 			MetaTitle:       safeGet(row, colMap, "MetaTitle"),
 			MetaDescription: safeGet(row, colMap, "MetaDescription"),
@@ -141,7 +189,6 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 			CreatedAt:       time.Now(),
 			UpdatedAt:       time.Now(),
 		}
-
 		categoriaNomes := safeGet(row, colMap, "Categorias")
 		if categoriaNomes == "" {
 			addFieldError(result, linha, "Categorias", "Categorias são obrigatórias", title, sku)
@@ -175,7 +222,6 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 			}
 			produto.Categories = &finalCats
 		}
-
 		imageURL = safeGet(row, colMap, "imageurl")
 		if imageURL != "" && !strings.HasPrefix(imageURL, "http") {
 			addFieldError(result, linha, "imageurl", "URL da imagem inválida", title, sku)
@@ -189,45 +235,38 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 				result.ImagesMissing++
 			}
 		}
-
-		if rowHasError {
-			continue
+		if !rowHasError {
+			validProducts = append(validProducts, produto)
+			updateFlags = append(updateFlags, hasID)
 		}
+	}
 
-		if produto.ID > 0 {
-			existing, err := uc.ProductRepo.FindByID(produto.ID)
-			if err == nil && existing != nil {
-				isOwner, err := uc.ProductRepo.CheckCompanyOwnership(produto.ID, companyID)
-				if err != nil || !isOwner {
-					addFieldError(result, linha, "ID", "Produto não pertence à empresa", title, sku)
-					continue
-				}
-				if overwrite {
-					produto.CreatedAt = existing.CreatedAt
-					changes := compareProducts(existing, &produto)
-					if err := uc.ProductRepo.Update(&produto); err != nil {
-						addFieldError(result, linha, "ID", fmt.Sprintf("Erro ao atualizar: %v", err), title, sku)
-					} else {
-						result.Updated++
-						result.UpdatedDetails = append(result.UpdatedDetails, ProductUpdateDetail{ID: produto.ID, Changes: changes})
-					}
-				} else {
-					addFieldError(result, linha, "ID", "Produto já existe e overwrite está desativado", title, sku)
-				}
+	if len(result.Errors) > 0 {
+		return result, fmt.Errorf("erros encontrados na importação. Nenhum produto foi salvo")
+	}
+
+	for i, produto := range validProducts {
+		if updateFlags[i] {
+			existing, _ := uc.ProductRepo.FindByID(produto.ID)
+			produto.CreatedAt = existing.CreatedAt
+			changes := compareProducts(existing, &produto)
+			if err := uc.ProductRepo.Update(&produto); err != nil {
+				addFieldError(result, i, "ID", fmt.Sprintf("Erro ao atualizar: %v", err), produto.Title, produto.SKU)
 			} else {
-				addFieldError(result, linha, "ID", "Produto não encontrado para modificação", title, sku)
+				result.Updated++
+				result.UpdatedDetails = append(result.UpdatedDetails, ProductUpdateDetail{ID: produto.ID, Changes: changes})
 			}
 		} else {
 			produto.CreatedAt = time.Now()
 			if err := uc.ProductRepo.Create(&produto); err != nil {
-				addFieldError(result, linha, "title", fmt.Sprintf("Erro ao criar produto: %v", err), title, sku)
+				addFieldError(result, i, "title", fmt.Sprintf("Erro ao criar produto: %v", err), produto.Title, produto.SKU)
 			} else {
 				if err := uc.ProductRepo.LinkProductToCompany(produto.ID, companyID); err != nil {
-					addFieldError(result, linha, "ID", fmt.Sprintf("Erro ao vincular produto à empresa: %v", err), title, sku)
+					addFieldError(result, i, "ID", fmt.Sprintf("Erro ao vincular produto à empresa: %v", err), produto.Title, produto.SKU)
 					continue
 				}
 				result.Inserted++
-				result.InsertedTitles = append(result.InsertedTitles, title)
+				result.InsertedTitles = append(result.InsertedTitles, produto.Title)
 			}
 		}
 	}
