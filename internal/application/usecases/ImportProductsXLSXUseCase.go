@@ -76,12 +76,13 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 	categorySet := make(map[string]struct{})
 	var validProducts []models.Product
 	var updateFlags []bool
+	var categoriesToCreate []string
+	allRows := rows[1:]
 
-	for i, row := range rows[1:] {
+	for i, row := range allRows {
 		linha := i
 		var produto models.Product
 		var idParsed uint64
-		var imageURL string
 		var rowHasError bool
 
 		title := safeGet(row, colMap, "title")
@@ -113,23 +114,28 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 			rowHasError = true
 		}
 
-		if !hasID {
+		if hasID {
+			if !overwrite {
+				addFieldError(result, linha, "ID", "Produto com ID encontrado, mas a opção 'Alterar produtos já existentes' está desativada", title, sku)
+				rowHasError = true
+			} else {
+				existing, err := uc.ProductRepo.FindByID(produto.ID)
+				if err != nil || existing == nil {
+					addFieldError(result, linha, "ID", "Produto não encontrado para atualização", title, sku)
+					rowHasError = true
+				} else {
+					isOwner, _ := uc.ProductRepo.CheckCompanyOwnership(produto.ID, companyID)
+					if !isOwner {
+						addFieldError(result, linha, "ID", "Produto não pertence à empresa", title, sku)
+						rowHasError = true
+					}
+				}
+			}
+		} else {
 			existing, _ := uc.ProductRepo.FindBySKU(sku)
 			if existing != nil {
 				addFieldError(result, linha, "sku", "Produto já existe. Para atualizar, use o ID.", title, sku)
 				rowHasError = true
-			}
-		} else {
-			existing, err := uc.ProductRepo.FindByID(produto.ID)
-			if err != nil || existing == nil {
-				addFieldError(result, linha, "ID", "Produto não encontrado para atualização", title, sku)
-				rowHasError = true
-			} else {
-				isOwner, _ := uc.ProductRepo.CheckCompanyOwnership(produto.ID, companyID)
-				if !isOwner {
-					addFieldError(result, linha, "ID", "Produto não pertence à empresa", title, sku)
-					rowHasError = true
-				}
 			}
 		}
 
@@ -189,40 +195,26 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 			CreatedAt:       time.Now(),
 			UpdatedAt:       time.Now(),
 		}
+
 		categoriaNomes := safeGet(row, colMap, "Categorias")
 		if categoriaNomes == "" {
 			addFieldError(result, linha, "Categorias", "Categorias são obrigatórias", title, sku)
 			rowHasError = true
 		} else {
-			names := strings.Split(categoriaNomes, ",")
-			var finalCats []category.Category
-			for _, raw := range names {
-				name := strings.TrimSpace(raw)
-				cat, err := uc.CategoryRepo.FindByName(name)
-				if err != nil {
-					addFieldError(result, linha, "Categorias", fmt.Sprintf("Erro ao buscar categoria '%s': %v", name, err), title, sku)
-					rowHasError = true
+			names := splitCategories(categoriaNomes)
+			for _, name := range names {
+				name = strings.TrimSpace(name)
+				if name == "" {
 					continue
 				}
-				if cat == nil {
-					created, err := uc.CategoryRepo.CreateCategory(name)
-					if err != nil {
-						addFieldError(result, linha, "Categorias", fmt.Sprintf("Erro criando categoria '%s': %v", name, err), title, sku)
-						rowHasError = true
-						continue
-					}
-					finalCats = append(finalCats, *created)
-					if _, exists := categorySet[name]; !exists {
-						result.NewCategories = append(result.NewCategories, name)
-						categorySet[name] = struct{}{}
-					}
-				} else {
-					finalCats = append(finalCats, *cat)
+				if _, exists := categorySet[name]; !exists {
+					categoriesToCreate = append(categoriesToCreate, name)
+					categorySet[name] = struct{}{}
 				}
 			}
-			produto.Categories = &finalCats
 		}
-		imageURL = safeGet(row, colMap, "imageurl")
+
+		imageURL := safeGet(row, colMap, "imageurl")
 		if imageURL != "" && !strings.HasPrefix(imageURL, "http") {
 			addFieldError(result, linha, "imageurl", "URL da imagem inválida", title, sku)
 			rowHasError = true
@@ -235,6 +227,7 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 				result.ImagesMissing++
 			}
 		}
+
 		if !rowHasError {
 			validProducts = append(validProducts, produto)
 			updateFlags = append(updateFlags, hasID)
@@ -242,7 +235,48 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 	}
 
 	if len(result.Errors) > 0 {
-		return result, fmt.Errorf("erros encontrados na importação. Nenhum produto foi salvo")
+		return result, fmt.Errorf("erros encontrados na importação. Nenhum dado foi persistido")
+	}
+
+	createdCategories := make(map[string]*category.Category)
+	for _, name := range categoriesToCreate {
+		cat, err := uc.CategoryRepo.FindByName(name)
+		if err != nil {
+			return result, fmt.Errorf("erro ao buscar categoria '%s': %w", name, err)
+		}
+		if cat == nil {
+			created, err := uc.CategoryRepo.CreateCategory(name)
+			if err != nil {
+				return result, fmt.Errorf("erro criando categoria '%s': %w", name, err)
+			}
+			createdCategories[name] = created
+			result.NewCategories = append(result.NewCategories, name)
+		} else {
+			createdCategories[name] = cat
+		}
+	}
+
+	for i := range validProducts {
+		produto := &validProducts[i]
+		categoriaNomes := safeGet(allRows[i], colMap, "Categorias")
+		names := splitCategories(categoriaNomes)
+
+		var finalCats []category.Category
+		for _, name := range names {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			if cat, ok := createdCategories[name]; ok {
+				finalCats = append(finalCats, *cat)
+			} else {
+				cat, _ := uc.CategoryRepo.FindByName(name)
+				if cat != nil {
+					finalCats = append(finalCats, *cat)
+				}
+			}
+		}
+		produto.Categories = &finalCats
 	}
 
 	for i, produto := range validProducts {
@@ -274,10 +308,42 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 	return result, nil
 }
 
+func splitCategories(input string) []string {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return nil
+	}
+
+	names := strings.Split(input, ",")
+	var result []string
+	for _, name := range names {
+		trimmed := strings.TrimSpace(name)
+		if trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+	return result
+}
+
 func compareProducts(old, new *models.Product) map[string][2]string {
 	changes := make(map[string][2]string)
 	if old.Title != new.Title {
 		changes["title"] = [2]string{old.Title, new.Title}
+	}
+	if old.SKU != new.SKU {
+		changes["sku"] = [2]string{old.SKU, new.SKU}
+	}
+	if old.Status != new.Status {
+		changes["status"] = [2]string{old.Status, new.Status}
+	}
+	if old.ProductType != new.ProductType {
+		changes["producttype"] = [2]string{old.ProductType, new.ProductType}
+	}
+	if old.Price != new.Price {
+		changes["price"] = [2]string{fmt.Sprintf("%.2f", old.Price), fmt.Sprintf("%.2f", new.Price)}
+	}
+	if old.Discount != new.Discount {
+		changes["discount"] = [2]string{fmt.Sprintf("%.2f", old.Discount), fmt.Sprintf("%.2f", new.Discount)}
 	}
 	return changes
 }
