@@ -80,7 +80,7 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 	allRows := rows[1:]
 
 	for i, row := range allRows {
-		linha := i
+		linha := i + 2 // Linha no Excel (começando em 1 + header)
 		var produto models.Product
 		var idParsed uint64
 		var rowHasError bool
@@ -88,7 +88,82 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 		title := safeGet(row, colMap, "title")
 		sku := safeGet(row, colMap, "sku")
 		status := safeGet(row, colMap, "status")
+		productType := safeGet(row, colMap, "producttype")
+		price := safeFloat(row, colMap, "price")
+		description := safeGet(row, colMap, "description")
+		categoriaNomes := safeGet(row, colMap, "Categorias")
 
+		// ================= VALIDAÇÕES OBRIGATÓRIAS =================
+		// Campos obrigatórios para todos os produtos
+		if title == "" {
+			addFieldError(result, linha, "title", "Título obrigatório", title, sku)
+			rowHasError = true
+		}
+
+		if sku == "" {
+			addFieldError(result, linha, "sku", "SKU obrigatório", title, sku)
+			rowHasError = true
+		}
+
+		if description == "" {
+			addFieldError(result, linha, "description", "Descrição obrigatória", title, sku)
+			rowHasError = true
+		}
+
+		if price <= 0 {
+			addFieldError(result, linha, "price", "Preço deve ser maior que zero", title, sku)
+			rowHasError = true
+		}
+
+		// Validação do tipo de produto
+		if productType == "" {
+			addFieldError(result, linha, "producttype", "Tipo de produto obrigatório", title, sku)
+			rowHasError = true
+		} else if productType != "fisical" && productType != "digital" {
+			addFieldError(result, linha, "producttype", "Tipo de produto inválido (use 'fisical' ou 'digital')", title, sku)
+			rowHasError = true
+		}
+
+		if status == "" {
+			addFieldError(result, linha, "status", "Status obrigatório", title, sku)
+			rowHasError = true
+		}
+
+		if categoriaNomes == "" {
+			addFieldError(result, linha, "Categorias", "Categorias são obrigatórias", title, sku)
+			rowHasError = true
+		}
+
+		// ================= VALIDAÇÕES PARA PRODUTOS FÍSICOS =================
+		if productType == "fisical" {
+			weight := safeFloat(row, colMap, "weight")
+			width := safeFloat(row, colMap, "width")
+			height := safeFloat(row, colMap, "height")
+			depth := safeFloat(row, colMap, "depth")
+
+			// Dimensões obrigatórias e positivas
+			if weight <= 0 {
+				addFieldError(result, linha, "weight", "Peso obrigatório para produtos físicos", title, sku)
+				rowHasError = true
+			}
+
+			if width <= 0 {
+				addFieldError(result, linha, "width", "Largura obrigatória para produtos físicos", title, sku)
+				rowHasError = true
+			}
+
+			if height <= 0 {
+				addFieldError(result, linha, "height", "Altura obrigatória para produtos físicos", title, sku)
+				rowHasError = true
+			}
+
+			if depth <= 0 {
+				addFieldError(result, linha, "depth", "Profundidade obrigatória para produtos físicos", title, sku)
+				rowHasError = true
+			}
+		}
+
+		// Verificação de ID existente
 		hasID := false
 		if col, ok := colMap["id"]; ok && col < len(row) && row[col] != "" {
 			idParsed, err = strconv.ParseUint(row[col], 10, 64)
@@ -99,19 +174,6 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 				produto.ID = uint(idParsed)
 				hasID = true
 			}
-		}
-
-		if title == "" {
-			addFieldError(result, linha, "title", "Título obrigatório", title, sku)
-			rowHasError = true
-		}
-		if sku == "" {
-			addFieldError(result, linha, "sku", "SKU obrigatório", title, sku)
-			rowHasError = true
-		}
-		if status == "" {
-			addFieldError(result, linha, "status", "Status obrigatório", title, sku)
-			rowHasError = true
 		}
 
 		if hasID {
@@ -139,54 +201,28 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 			}
 		}
 
+		// Se houve erro, pula para o próximo
+		if rowHasError {
+			continue
+		}
+
+		// Preenche os dados do produto
 		produto.Title = title
 		produto.SKU = sku
 		produto.Status = status
-		produto.ProductType = safeGet(row, colMap, "producttype")
-		if produto.ProductType == "" {
-			addFieldError(result, linha, "ProductType", "Tipo de produto obrigatório", title, sku)
-			rowHasError = true
-		}
+		produto.ProductType = productType
 		produto.Vendor = safeGet(row, colMap, "vendor")
 		produto.Barcode = safeGet(row, colMap, "barcode")
-		produto.Description = safeGet(row, colMap, "description")
+		produto.Description = description
 		produto.ShowInStore = safeBool(row, colMap, "show_in_store")
 		produto.FreeShipping = safeBool(row, colMap, "free_shipping")
-		produto.Price = safeFloat(row, colMap, "price")
-		if produto.Price <= 0 {
-			addFieldError(result, linha, "price", "Preço deve ser maior que zero", title, sku)
-			rowHasError = true
-		}
+		produto.Price = price
 		produto.Discount = safeFloat(row, colMap, "discount")
-		if produto.Discount < 0 {
-			addFieldError(result, linha, "discount", "Desconto não pode ser negativo", title, sku)
-			rowHasError = true
-		}
 		produto.CompareAtPrice = safeFloat(row, colMap, "compareatprice")
-		if produto.CompareAtPrice < 0 {
-			addFieldError(result, linha, "CompareAtPrice", "Preço comparativo não pode ser negativo", title, sku)
-			rowHasError = true
-		}
 		produto.Weight = safeFloat(row, colMap, "weight")
-		if produto.Weight < 0 {
-			addFieldError(result, linha, "weight", "Peso não pode ser negativo", title, sku)
-			rowHasError = true
-		}
 		produto.Width = safeFloat(row, colMap, "width")
-		if produto.Width < 0 {
-			addFieldError(result, linha, "width", "Largura não pode ser negativa", title, sku)
-			rowHasError = true
-		}
 		produto.Height = safeFloat(row, colMap, "height")
-		if produto.Height < 0 {
-			addFieldError(result, linha, "height", "Altura não pode ser negativa", title, sku)
-			rowHasError = true
-		}
 		produto.Depth = safeFloat(row, colMap, "depth")
-		if produto.Depth < 0 {
-			addFieldError(result, linha, "depth", "Profundidade não pode ser negativa", title, sku)
-			rowHasError = true
-		}
 		produto.UpdatedAt = time.Now()
 		produto.SEO = &models.ProductSEO{
 			MetaTitle:       safeGet(row, colMap, "MetaTitle"),
@@ -196,28 +232,23 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 			UpdatedAt:       time.Now(),
 		}
 
-		categoriaNomes := safeGet(row, colMap, "Categorias")
-		if categoriaNomes == "" {
-			addFieldError(result, linha, "Categorias", "Categorias são obrigatórias", title, sku)
-			rowHasError = true
-		} else {
-			names := splitCategories(categoriaNomes)
-			for _, name := range names {
-				name = strings.TrimSpace(name)
-				if name == "" {
-					continue
-				}
-				if _, exists := categorySet[name]; !exists {
-					categoriesToCreate = append(categoriesToCreate, name)
-					categorySet[name] = struct{}{}
-				}
+		// Processa categorias
+		names := splitCategories(categoriaNomes)
+		for _, name := range names {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			if _, exists := categorySet[name]; !exists {
+				categoriesToCreate = append(categoriesToCreate, name)
+				categorySet[name] = struct{}{}
 			}
 		}
 
+		// Processa imagem (não obrigatória)
 		imageURL := safeGet(row, colMap, "imageurl")
 		if imageURL != "" && !strings.HasPrefix(imageURL, "http") {
 			addFieldError(result, linha, "imageurl", "URL da imagem inválida", title, sku)
-			rowHasError = true
 		} else if imageURL != "" {
 			cdnURL, err := uploadImageFromURL(imageURL)
 			if err == nil {
@@ -228,16 +259,15 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 			}
 		}
 
-		if !rowHasError {
-			validProducts = append(validProducts, produto)
-			updateFlags = append(updateFlags, hasID)
-		}
+		validProducts = append(validProducts, produto)
+		updateFlags = append(updateFlags, hasID)
 	}
 
 	if len(result.Errors) > 0 {
 		return result, fmt.Errorf("erros encontrados na importação. Nenhum dado foi persistido")
 	}
 
+	// Cria categorias que não existem
 	createdCategories := make(map[string]*category.Category)
 	for _, name := range categoriesToCreate {
 		cat, err := uc.CategoryRepo.FindByName(name)
@@ -256,6 +286,7 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 		}
 	}
 
+	// Associa categorias aos produtos
 	for i := range validProducts {
 		produto := &validProducts[i]
 		categoriaNomes := safeGet(allRows[i], colMap, "Categorias")
@@ -279,13 +310,14 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 		produto.Categories = &finalCats
 	}
 
+	// Salva os produtos
 	for i, produto := range validProducts {
 		if updateFlags[i] {
 			existing, _ := uc.ProductRepo.FindByID(produto.ID)
 			produto.CreatedAt = existing.CreatedAt
 			changes := compareProducts(existing, &produto)
 			if err := uc.ProductRepo.Update(&produto); err != nil {
-				addFieldError(result, i, "ID", fmt.Sprintf("Erro ao atualizar: %v", err), produto.Title, produto.SKU)
+				addFieldError(result, i+2, "ID", fmt.Sprintf("Erro ao atualizar: %v", err), produto.Title, produto.SKU)
 			} else {
 				result.Updated++
 				result.UpdatedDetails = append(result.UpdatedDetails, ProductUpdateDetail{ID: produto.ID, Changes: changes})
@@ -293,10 +325,10 @@ func (uc *ImportProductsXLSXUseCase) Execute(filePath string, companyID uint, ov
 		} else {
 			produto.CreatedAt = time.Now()
 			if err := uc.ProductRepo.Create(&produto); err != nil {
-				addFieldError(result, i, "title", fmt.Sprintf("Erro ao criar produto: %v", err), produto.Title, produto.SKU)
+				addFieldError(result, i+2, "title", fmt.Sprintf("Erro ao criar produto: %v", err), produto.Title, produto.SKU)
 			} else {
 				if err := uc.ProductRepo.LinkProductToCompany(produto.ID, companyID); err != nil {
-					addFieldError(result, i, "ID", fmt.Sprintf("Erro ao vincular produto à empresa: %v", err), produto.Title, produto.SKU)
+					addFieldError(result, i+2, "ID", fmt.Sprintf("Erro ao vincular produto à empresa: %v", err), produto.Title, produto.SKU)
 					continue
 				}
 				result.Inserted++
