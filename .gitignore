@@ -1,1 +1,21 @@
+# Environment variables — never commit these
 .env
+.env.*
+!.env.example
+
+# Go build artifacts
+bin/
+*.exe
+*.test
+*.out
+tmp/
+
+# IDE / editor
+.idea
+.vscode/*
+!.vscode/extensions.json
+.cursorignore
+
+# OS
+.DS_Store
+Thumbs.db
